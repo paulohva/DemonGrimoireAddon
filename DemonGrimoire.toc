@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: DemonGrimoire
+## Notes: Warlocks: the spells and ranks each of your demons has learned, all in one list, without summoning them. /dg to open.
+## Notes-ptBR: Bruxos: os feitiços e graus que cada um dos seus demônios já aprendeu, todos numa lista, sem precisar invocar. /dg para abrir.
+## Author: zul_moletom
+## Version: @project-version@
+## X-License: MIT
+## X-Website: https://github.com/paulohva/DemonGrimoireAddon
+## X-Curse-Project-ID: 1852485
+## Category: Class
+## SavedVariables: DemonGrimoireDB
+## SavedVariablesPerCharacter: DemonGrimoireCharDB
+## IconTexture: Interface\AddOns\DemonGrimoire\Media\Icon
+## AddonCompartmentFunc: DemonGrimoire_OnAddonCompartmentClick
+
+Core.lua
