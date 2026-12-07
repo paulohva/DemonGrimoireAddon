@@ -2,6 +2,11 @@
 
 All notable changes to DemonGrimoire are listed here.
 
+## 1.0.3
+
+- Zul's Toolkit's mark on the icon is bigger, the same as on CurseForge.
+- The game's AddOns menu by the minimap keeps the plain icon, without the mark.
+
 ## 1.0.2
 
 - The icon (in the game's AddOns list and in Zul's Toolkit's window) carries Zul's Toolkit's mark

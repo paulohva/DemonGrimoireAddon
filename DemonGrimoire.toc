@@ -11,6 +11,5 @@
 ## SavedVariables: DemonGrimoireDB
 ## SavedVariablesPerCharacter: DemonGrimoireCharDB
 ## IconTexture: Interface\AddOns\DemonGrimoire\Media\Icon
-## AddonCompartmentFunc: DemonGrimoire_OnAddonCompartmentClick
 
 Core.lua
