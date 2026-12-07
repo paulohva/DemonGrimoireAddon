@@ -1,5 +1,7 @@
 # DemonGrimoire
 
+*Part of [Zul's Toolkit](https://www.curseforge.com/wow/addons/zuls-toolkit), a set of small quality-of-life addons.*
+
 A small addon for **WoW: Forever**, for warlocks: the spells and ranks each of your demons has
 learned, all in one list, without having to summon them.
 

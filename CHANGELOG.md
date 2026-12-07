@@ -2,6 +2,12 @@
 
 All notable changes to DemonGrimoire are listed here.
 
+## 1.0.1
+
+- Part of [Zul's Toolkit](https://www.curseforge.com/wow/addons/zuls-toolkit), a set of small
+  quality-of-life addons: in the game's AddOns list it's now under "Zul's Toolkit", and on
+  CurseForge the toolkit shows up as an optional dependency. The addon works as before without it.
+
 ## 1.0.0
 
 - First release: the spells and ranks each of your demons has learned, all in one list (`/dg`),

@@ -7,7 +7,7 @@
 ## X-License: MIT
 ## X-Website: https://github.com/paulohva/DemonGrimoireAddon
 ## X-Curse-Project-ID: 1852485
-## Category: Class
+## Category: Zul's Toolkit
 ## SavedVariables: DemonGrimoireDB
 ## SavedVariablesPerCharacter: DemonGrimoireCharDB
 ## IconTexture: Interface\AddOns\DemonGrimoire\Media\Icon
