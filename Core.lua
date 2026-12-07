@@ -502,6 +502,16 @@ function DemonGrimoire_OnAddonCompartmentClick()
 	ToggleWindow()
 end
 
+-- Registered here rather than in the .toc so the menu keeps the plain icon: the .toc's
+-- IconTexture (the AddOns list) carries Zul's Toolkit's mark.
+if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
+	AddonCompartmentFrame:RegisterAddon({
+		text = "DemonGrimoire",
+		icon = "Interface\\AddOns\\DemonGrimoire\\Media\\Compartment",
+		func = function() DemonGrimoire_OnAddonCompartmentClick() end,
+	})
+end
+
 --------------------------------------------------------------------------------
 -- Chat: /dg print, /dg diag
 --------------------------------------------------------------------------------
