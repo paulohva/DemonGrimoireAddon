@@ -41,12 +41,20 @@ Open an issue and include:
 - A demon is saved under its creature family (`UnitCreatureFamily("pet")`, in the client's
   language). The pet bar's commands (Attack, Follow...) are skipped; of a spell's ranks only the
   highest is kept, its rank number taken from the spell's subtext.
-- The summoning spell just cast (`UNIT_SPELLCAST_SUCCEEDED`) links a family to its summon, which
-  gives the list its order and tells which summonable demons were never out. A demon out before
-  the addon was installed is linked by name ("Summon Imp" contains "Imp").
+- The summoning spell just cast links a family to its summon, which gives the list its order and
+  tells which summonable demons were never out: a known summon, or any spell with a cast bar
+  (`UNIT_SPELLCAST_START`) that succeeds within a few seconds of the pet changing (an Incubus's
+  summon, for one). A demon out before the addon was installed is linked by name ("Summon Imp"
+  contains "Imp"). The header's icon is the pet's own (`GetPetIcon`).
+- **The trainer's grimoires:** the game can't say which ranks a demon could still learn, so the
+  addon reads every merchant's shop (`MERCHANT_SHOW`): a book whose name holds a spell a demon
+  knows, or an item whose tooltip names a recorded demon, is a grimoire; its rank is the number in
+  its name's brackets and its level the item's required level. The grimoire prefix ("Grimoire of ")
+  is learned from the known spells and gives the names of spells no demon knows yet. Saved
+  account-wide, per client language (`DemonGrimoireDB.grimoires`).
 - A pet made by Enslave Demon, or charmed, is not saved. A family that is secret right now (Midnight
   restrictions) is not read.
-- `/dg diag` prints what the addon sees of the pet's spellbook.
+- `/dg diag` prints what the addon sees of the pet's spellbook, and the grimoires read.
 
 ## Guidelines
 

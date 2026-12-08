@@ -22,7 +22,13 @@ local L = {
 	rank = "Rank %d",
 	updated = "%s: %s learned.",
 	recorded = "Recorded: %s.",
-	listHint = "Recorded when each demon is out.",
+	trainerHint = "Open a demon trainer's shop to see the ranks you're missing.",
+	grimoiresRead = "%d grimoires read at the demon trainer.",
+	atTrainer = "At the demon trainer:",
+	rankAtLevel = "%s: level %d",
+	levelShort = "lvl %d",
+	canLearn = "can learn now",
+	notLearned = "Not learned",
 }
 if GetLocale() == "ptBR" then
 	L.notWarlock = "este addon é só para bruxos."
@@ -35,7 +41,13 @@ if GetLocale() == "ptBR" then
 	L.rank = "Grau %d"
 	L.updated = "%s: aprendeu %s."
 	L.recorded = "Registrado: %s."
-	L.listHint = "Registrado quando cada demônio está invocado."
+	L.trainerHint = "Abra a loja de um treinador de demônios para ver os graus que faltam."
+	L.grimoiresRead = "%d grimórios lidos no treinador de demônios."
+	L.atTrainer = "No treinador de demônios:"
+	L.rankAtLevel = "%s: nível %d"
+	L.levelShort = "nv %d"
+	L.canLearn = "pode aprender"
+	L.notLearned = "Não aprendido"
 end
 
 local function Print(text)
@@ -57,6 +69,13 @@ local function Call(fn, ...)
 	if type(fn) ~= "function" then return nil end
 	local ok, a, b, c = pcall(fn, ...)
 	if ok then return Plain(a), Plain(b), Plain(c) end
+end
+
+-- the n-th result of fn(...), or nil
+local function CallNth(n, fn, ...)
+	if type(fn) ~= "function" then return nil end
+	local results = { pcall(fn, ...) }
+	if results[1] then return Plain(results[n + 1]) end
 end
 
 local function Field(t, key)
@@ -190,10 +209,15 @@ end
 local db   -- DemonGrimoireDB (account): windowPos
 local char -- DemonGrimoireCharDB (this character): demons
 
-local lastCast   -- "summon" or "enslave": what made the current pet
-local lastSummon -- the summoning spell last cast, until a demon is recorded with it
-local petChanged -- a pet came (or went) since that cast: the pet now is the one it brought
+local lastCast     -- "summon" or "enslave": what made the current pet
+local lastSummon   -- the summoning spell last cast, until a demon is recorded with it
+local lastSummonAt -- when it was cast
+local petChangedAt -- when the pet last came or went
+local casting = {} -- spells with a cast bar now: a summon has one (instants never do)
 local RefreshWindow -- below
+
+-- a summon and the new pet arrive within this many seconds of each other
+local SUMMON_WINDOW = 3
 
 local function CurrentFamily()
 	if not Call(UnitExists, "pet") then return nil end
@@ -216,10 +240,12 @@ local function Record()
 	end
 
 	-- the summoning spell that brought it (once known, a demon keeps it): the one just
-	-- cast, if a new pet came after it; else the one whose name has the family's in it
-	-- ("Summon Imp" / "Invocar Diabrete"), for a demon that was out before the addon
+	-- cast, if the pet changed at the same moment (any spell with a cast bar, so a summon
+	-- this list doesn't know, like an Incubus's, counts too); else the one whose name has
+	-- the family's in it ("Summon Imp" / "Invocar Diabrete"), for a demon that was out
+	-- before the addon
 	local summon
-	if lastSummon and petChanged then
+	if lastSummon and petChangedAt and math.abs(petChangedAt - lastSummonAt) <= SUMMON_WINDOW then
 		summon = lastSummon
 		lastSummon = nil
 	elseif not demon.summon then
@@ -252,7 +278,8 @@ local function Record()
 
 	demon.spells = spells
 	demon.petName = Call(UnitName, "pet") or demon.petName
-	demon.icon = (demon.summon and SpellIcon(demon.summon)) or demon.icon or spells[1].icon
+	-- the pet's own icon (an Incubus isn't a Succubus), else its summon's
+	demon.icon = Call(GetPetIcon) or (demon.summon and SpellIcon(demon.summon)) or demon.icon or spells[1].icon
 	demon.seen = time()
 
 	if isNew then
@@ -280,6 +307,184 @@ local function ScheduleRecord(delay)
 		local ok, err = pcall(Record)
 		if not ok then geterrorhandler()(err) end
 	end)
+end
+
+--------------------------------------------------------------------------------
+-- What the demon trainer sells: the game can't tell which ranks a demon could
+-- still learn, so the addon reads the grimoires in the trainer's shop when it is
+-- open: each one's spell, rank, required level and the demon it teaches.
+--   DemonGrimoireDB.grimoires = { locale, prefix,
+--     spells = { [spellName] = { demon, icon, ranks = { [rank] = level } } } }
+-- Account-wide (every warlock buys from the same trainers), and in the client's
+-- language, as spell names are: a new language starts it over.
+--
+-- A grimoire's name is "<prefix><spell> (<rank>)" ("Grimoire of Firebolt (Rank 2)"):
+-- the spell is found by the names the demons already know, which also teaches the
+-- prefix; a spell no demon knows yet is the name without prefix and rank. The demon
+-- is the recorded family named in the item's tooltip ("Teaches your Imp...").
+--------------------------------------------------------------------------------
+
+local function Grimoires()
+	local g = db.grimoires
+	if type(g) ~= "table" or g.locale ~= GetLocale() then
+		g = { locale = GetLocale(), spells = {} }
+		db.grimoires = g
+	end
+	g.spells = type(g.spells) == "table" and g.spells or {}
+	return g
+end
+
+-- the longest of `names` found in `text` (plain search), or nil
+local function LongestIn(text, names)
+	local best
+	for name in pairs(names) do
+		if (not best or #name > #best) and text:find(name, 1, true) then best = name end
+	end
+	return best
+end
+
+local function TooltipText(slot)
+	if not (C_TooltipInfo and C_TooltipInfo.GetMerchantItem) then return "" end
+	local data = Call(C_TooltipInfo.GetMerchantItem, slot)
+	local lines = Field(data, "lines")
+	local out = {}
+	if type(lines) == "table" then
+		for i = 1, #lines do
+			local text = Field(lines[i], "leftText")
+			if type(text) == "string" then table.insert(out, text) end
+		end
+	end
+	return table.concat(out, "\n")
+end
+
+local function MinLevel(link)
+	if C_Item and C_Item.GetItemInfo then return CallNth(5, C_Item.GetItemInfo, link) end
+	return CallNth(5, GetItemInfo, link)
+end
+
+local function ItemIcon(link)
+	if C_Item and C_Item.GetItemIconByID then
+		local id = tonumber(link:match("item:(%d+)"))
+		if id then return Call(C_Item.GetItemIconByID, id) end
+	end
+end
+
+-- a book (Recipe class), as grimoires are: a known spell's name in a sword's name isn't one
+local RECIPE_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Recipe or 9
+local function IsBook(link)
+	local getInstant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+	return CallNth(6, getInstant, link) == RECIPE_CLASS
+end
+
+local function ScanMerchant(retry)
+	if not char then return end
+	local count = Call(GetMerchantNumItems) or 0
+	if count == 0 then return end
+	local g = Grimoires()
+
+	local families, known = {}, {}
+	for family, demon in pairs(char.demons) do
+		families[family] = true
+		for _, spell in ipairs(demon.spells or {}) do known[spell.name] = true end
+	end
+	for spellName in pairs(g.spells) do known[spellName] = true end
+
+	local items = {}
+	for slot = 1, count do
+		local link = Call(GetMerchantItemLink, slot)
+		local name = link and link:match("%[(.-)%]")
+		if name then
+			table.insert(items, { slot = slot, link = link, name = name,
+				rank = tonumber(name:match("%(%D*(%d+)%D*%)")) or 1 })
+		end
+	end
+
+	-- first the grimoires of spells already known (they teach the prefix), then the rest
+	local added, missingLevel = 0, false
+	for pass = 1, 2 do
+		for _, item in ipairs(items) do
+			if not item.done then
+				local spellName = LongestIn(item.name, known)
+				local text = TooltipText(item.slot)
+				local demon = LongestIn(text, families)
+				if pass == 1 and spellName then
+					local at = item.name:find(spellName, 1, true)
+					if at and at > 1 then g.prefix = item.name:sub(1, at - 1) end
+				elseif pass == 2 and not spellName and demon and g.prefix
+					and item.name:sub(1, #g.prefix) == g.prefix then
+					spellName = item.name:sub(#g.prefix + 1):gsub("%s*%(.-%)%s*$", "")
+				else
+					spellName = nil
+				end
+				if spellName and spellName ~= "" and (demon or (known[spellName] and IsBook(item.link))) then
+					item.done = true
+					local entry = g.spells[spellName]
+					if not entry then
+						entry = { ranks = {} }
+						g.spells[spellName] = entry
+					end
+					entry.demon = entry.demon or demon
+					entry.icon = entry.icon or ItemIcon(item.link)
+					local level = MinLevel(item.link)
+					if not level then missingLevel = true end
+					if entry.ranks[item.rank] == nil then added = added + 1 end
+					entry.ranks[item.rank] = level or entry.ranks[item.rank] or 0
+				end
+			end
+		end
+	end
+
+	if added > 0 then Print(L.grimoiresRead:format(added)) end
+	-- item data still loading: read again in a moment
+	if missingLevel and (retry or 0) < 3 then
+		C_Timer.After(1, function() ScanMerchant((retry or 0) + 1) end)
+	end
+	RefreshWindow()
+end
+
+local merchantPending
+local function ScheduleMerchantScan()
+	if merchantPending then return end
+	merchantPending = true
+	C_Timer.After(0.3, function()
+		merchantPending = nil
+		local ok, err = pcall(ScanMerchant)
+		if not ok then geterrorhandler()(err) end
+	end)
+end
+
+-- the ranks of `spellName` sold above `rank`: { { rank, level }, ... } by rank
+local function HigherRanks(spellName, rank)
+	local entry = db and type(db.grimoires) == "table" and db.grimoires.locale == GetLocale()
+		and db.grimoires.spells and db.grimoires.spells[spellName]
+	local out = {}
+	if not entry then return out end
+	for r, level in pairs(entry.ranks) do
+		if r > (rank or 0) then table.insert(out, { rank = r, level = level }) end
+	end
+	table.sort(out, function(a, b) return a.rank < b.rank end)
+	return out
+end
+
+-- spells the trainer sells for `demon` that it doesn't know: { { name, icon, ranks }, ... }
+local function UnlearnedSpells(demon)
+	local out = {}
+	local g = db and db.grimoires
+	if type(g) ~= "table" or g.locale ~= GetLocale() or type(g.spells) ~= "table" then return out end
+	local knows = {}
+	for _, spell in ipairs(demon.spells or {}) do knows[spell.name] = true end
+	for spellName, entry in pairs(g.spells) do
+		if entry.demon == demon.name and not knows[spellName] then
+			table.insert(out, { name = spellName, icon = entry.icon, ranks = HigherRanks(spellName, 0) })
+		end
+	end
+	table.sort(out, function(a, b) return a.name < b.name end)
+	return out
+end
+
+local function HasGrimoires()
+	local g = db and db.grimoires
+	return type(g) == "table" and g.locale == GetLocale() and type(g.spells) == "table" and next(g.spells) ~= nil
 end
 
 --------------------------------------------------------------------------------
@@ -336,10 +541,14 @@ local function Line(i)
 	line.Right:SetJustifyH("RIGHT")
 	line.Left:SetPoint("RIGHT", line.Right, "LEFT", -6, 0)
 	line:SetScript("OnEnter", function(self)
-		if not self.spellID then return end
+		if not (self.spellID or self.extra) then return end
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if not (GameTooltip.SetSpellByID and pcall(GameTooltip.SetSpellByID, GameTooltip, self.spellID)) then
+		if not (self.spellID and GameTooltip.SetSpellByID and pcall(GameTooltip.SetSpellByID, GameTooltip, self.spellID)) then
 			GameTooltip:SetText(self.Left:GetText() or "")
+		end
+		if self.extra then
+			GameTooltip:AddLine(" ")
+			for _, extra in ipairs(self.extra) do GameTooltip:AddLine(extra[1], extra[2], extra[3], extra[4]) end
 		end
 		GameTooltip:Show()
 	end)
@@ -348,12 +557,12 @@ local function Line(i)
 	return line
 end
 
-local function SetLine(i, y, kind, icon, left, right, spellID)
+local function SetLine(i, y, kind, icon, left, right, spellID, extra)
 	local line = Line(i)
 	line:ClearAllPoints()
 	line:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
 	line:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-	line.spellID = spellID
+	line.spellID, line.extra = spellID, extra
 	local height
 	if kind == "header" then
 		height = HEADER_HEIGHT
@@ -362,11 +571,11 @@ local function SetLine(i, y, kind, icon, left, right, spellID)
 		line.Left:SetFontObject("GameFontNormalLarge")
 		line.Right:SetFontObject("GameFontHighlightSmall")
 		line.Left:SetPoint("LEFT", line.Icon, "RIGHT", 8, 0)
-	elseif kind == "spell" then
+	elseif kind == "spell" or kind == "unlearned" then
 		height = LINE_HEIGHT
 		line.Icon:SetSize(16, 16)
 		line.Icon:SetPoint("LEFT", 24, 0)
-		line.Left:SetFontObject("GameFontHighlight")
+		line.Left:SetFontObject(kind == "spell" and "GameFontHighlight" or "GameFontDisable")
 		line.Right:SetFontObject("GameFontNormal")
 		line.Left:SetPoint("LEFT", line.Icon, "RIGHT", 6, 0)
 	else -- note: a grey line under a header
@@ -380,7 +589,7 @@ local function SetLine(i, y, kind, icon, left, right, spellID)
 	line:SetHeight(height)
 	line.Icon:SetTexture(icon)
 	line.Icon:SetShown(icon ~= nil)
-	line.Icon:SetDesaturated(kind == "note")
+	line.Icon:SetDesaturated(kind == "note" or kind == "unlearned")
 	line.Left:SetText(left or "")
 	line.Right:SetText(right or "")
 	line:Show()
@@ -393,23 +602,60 @@ function RefreshWindow()
 	local current = CurrentFamily()
 	local i, y = 0, 0
 
+	local level = Call(UnitLevel, "player") or 0
+
+	-- the tooltip lines of the ranks still to learn, green when the level allows it
+	local function RankLines(ranks)
+		if #ranks == 0 then return nil end
+		local extra = { { L.atTrainer, 1, 0.82, 0 } }
+		for _, r in ipairs(ranks) do
+			local ok = r.level <= level
+			table.insert(extra, { L.rankAtLevel:format(L.rank:format(r.rank), r.level),
+				ok and 0.25 or 0.6, ok and 1 or 0.6, ok and 0.25 or 0.6 })
+		end
+		return extra
+	end
+
 	for _, demon in ipairs(recorded) do
+		-- the pet's name, green for the one out now
 		local right
 		if demon.name == current and lastCast ~= "enslave" then
-			right = "|cff20ff20" .. L.summoned .. "|r"
+			right = "|cff20ff20" .. (Call(UnitName, "pet") or demon.petName or L.summoned) .. "|r"
 		else
 			right = demon.petName and ("|cff999999" .. demon.petName .. "|r") or nil
 		end
 		i = i + 1
 		y = y + SetLine(i, y, "header", demon.icon, demon.name, right)
-		if #(demon.spells or {}) == 0 then
+		local unlearned = UnlearnedSpells(demon)
+		if #(demon.spells or {}) == 0 and #unlearned == 0 then
 			i = i + 1
 			y = y + SetLine(i, y, "note", nil, L.noSpells)
 		end
 		for _, spell in ipairs(demon.spells or {}) do
 			i = i + 1
 			local rank = spell.sub or (spell.rank and L.rank:format(spell.rank)) or ""
-			y = y + SetLine(i, y, "spell", spell.icon, spell.name, rank, spell.spellID)
+			-- a higher rank at the trainer: "-> 5" in green if the level allows it,
+			-- else the next one's level in grey
+			local higher = HigherRanks(spell.name, spell.rank)
+			local best, nextLevel
+			for _, r in ipairs(higher) do
+				if r.level <= level then best = r.rank elseif not nextLevel then nextLevel = r.level end
+			end
+			if best then
+				rank = rank .. " |cff40ff40→ " .. best .. "|r"
+			elseif nextLevel then
+				rank = rank .. " |cff999999(" .. L.levelShort:format(nextLevel) .. ")|r"
+			end
+			y = y + SetLine(i, y, "spell", spell.icon, spell.name, rank, spell.spellID, RankLines(higher))
+		end
+		for _, spell in ipairs(unlearned) do
+			i = i + 1
+			local first = spell.ranks[1]
+			local right = first and (first.level <= level and ("|cff40ff40" .. L.canLearn .. "|r")
+				or ("|cff999999" .. L.levelShort:format(first.level) .. "|r")) or ""
+			local extra = RankLines(spell.ranks) or {}
+			table.insert(extra, 1, { L.notLearned, 0.6, 0.6, 0.6 })
+			y = y + SetLine(i, y, "unlearned", spell.icon, spell.name, right, nil, extra)
 		end
 		y = y + 6
 	end
@@ -427,6 +673,8 @@ function RefreshWindow()
 		y = y + SetLine(i, y, "note", nil, L.none)
 	end
 	for n = i + 1, #lines do lines[n]:Hide() end
+	-- the line under the title: only until the trainer's grimoires were read
+	window.Hint:SetShown(not HasGrimoires())
 
 	content:SetHeight(math.max(1, y))
 	-- as tall as the list, up to MAX_HEIGHT (then it scrolls)
@@ -460,13 +708,16 @@ local function BuildWindow()
 	if window.SetPortraitToAsset then pcall(window.SetPortraitToAsset, window, PORTRAIT) end
 	if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar, window) end
 
-	-- one line between the title bar and the list
-	local hint = window:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	-- a hint between the title bar and the list (two short lines at most), until the
+	-- trainer's grimoires are read
+	local hint = window:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
 	hint:SetPoint("LEFT", window, "TOPLEFT", 64, -43)
 	hint:SetPoint("RIGHT", window, "TOPRIGHT", -16, -43)
 	hint:SetJustifyH("LEFT")
-	hint:SetWordWrap(false)
-	hint:SetText(L.listHint)
+	hint:SetWordWrap(true)
+	if hint.SetMaxLines then hint:SetMaxLines(2) end
+	hint:SetText(L.trainerHint)
+	window.Hint = hint
 
 	local inset = window.Inset or window
 	local scroll = CreateFrame("ScrollFrame", "DemonGrimoireScroll", inset, "UIPanelScrollFrameTemplate")
@@ -553,6 +804,18 @@ local function Diag()
 	for _, spellID in ipairs(SUMMONS) do
 		print(("  %s (%d): %s"):format(tostring(SpellName(spellID)), spellID, PlayerKnows(spellID) and "known" or "-"))
 	end
+	local g = db and db.grimoires
+	if type(g) == "table" and type(g.spells) == "table" then
+		print(("  grimoires (%s, prefix %q):"):format(tostring(g.locale), tostring(g.prefix)))
+		for spellName, entry in pairs(g.spells) do
+			local ranks = {}
+			for r, lvl in pairs(entry.ranks) do table.insert(ranks, ("%d@%d"):format(r, lvl)) end
+			table.sort(ranks)
+			print(("    %s [%s]: %s"):format(spellName, tostring(entry.demon), table.concat(ranks, " ")))
+		end
+	else
+		print("  grimoires: none read yet")
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -574,21 +837,36 @@ events:SetScript("OnEvent", function(_, event, ...)
 		events:RegisterEvent("SPELLS_CHANGED")
 		events:RegisterEvent("PET_BAR_UPDATE")
 		events:RegisterUnitEvent("UNIT_PET", "player")
+		events:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
 		events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		events:RegisterEvent("MERCHANT_SHOW")
+		events:RegisterEvent("MERCHANT_UPDATE")
+		return
+	end
+
+	if event == "UNIT_SPELLCAST_START" then
+		local spellID = Plain((select(3, ...)))
+		if spellID then casting[spellID] = true end
 		return
 	end
 
 	if event == "UNIT_SPELLCAST_SUCCEEDED" then
 		local spellID = Plain((select(3, ...)))
-		if spellID and SUMMON_ORDER[spellID] then
-			lastCast, lastSummon, petChanged = "summon", spellID, false
-		elseif spellID and ENSLAVE[spellID] then
+		if spellID and ENSLAVE[spellID] then
 			lastCast, lastSummon = "enslave", nil
+		elseif spellID and (SUMMON_ORDER[spellID] or casting[spellID]) then
+			lastCast, lastSummon, lastSummonAt = "summon", spellID, GetTime()
 		end
+		casting = {}
 		return
 	end
 
-	if event == "UNIT_PET" then petChanged = true end
+	if event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
+		ScheduleMerchantScan()
+		return
+	end
+
+	if event == "UNIT_PET" then petChangedAt = GetTime() end
 	if event == "UNIT_PET" and not Call(UnitExists, "pet") then
 		-- the pet is gone: whatever comes next is a fresh one
 		if lastCast == "enslave" then lastCast = nil end
