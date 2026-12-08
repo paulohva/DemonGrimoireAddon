@@ -2,6 +2,18 @@
 
 All notable changes to DemonGrimoire are listed here.
 
+## 1.1.0
+
+- **What's missing:** open a demon trainer's shop once and the list shows the ranks your demons
+  haven't learned yet. A spell with a higher rank you can learn now gets a green arrow to it
+  ("Rank 3 → 5"); one you can't learn yet shows the next rank's level in grey. Spells a demon
+  doesn't know at all show up greyed under it, with the level they need. Hover a spell for every
+  rank and its level.
+- The demon out now shows its name in green (it used to say "out now" instead of the name).
+- Each demon's icon is its own: an Incubus no longer shows a spell's icon, and its summon is
+  recognised (summon it once more to fix one already recorded).
+- The line under the title only shows until the trainer's grimoires are read, to say how.
+
 ## 1.0.3
 
 - Zul's Toolkit's mark on the icon is bigger, the same as on CurseForge.

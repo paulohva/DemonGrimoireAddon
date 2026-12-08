@@ -11,7 +11,12 @@ that, `/dg` shows every demon you've had out, with each spell and its rank.
 
 - One list for all your demons (Imp, Voidwalker, Succubus, Felhunter...), with each spell's highest
   rank. Hover a spell for its tooltip.
-- The demon out now is marked; the others show the name you gave them.
+- **What's missing:** open a demon trainer's shop once and the list also shows the ranks you
+  haven't bought yet. A spell with a higher rank you can learn now gets a green arrow to it
+  ("Rank 3 → 5"); one you can't learn yet shows the next rank's level in grey. Spells a demon
+  doesn't know at all show up greyed under it, with the level they need. Hover for every rank and
+  its level.
+- The demon out now has its name in green; the others show their name in grey.
 - A demon you can summon but haven't had out since installing the addon shows up greyed, with a
   reminder to summon it once.
 - A line in the chat when a demon learns a new spell or a higher rank.
