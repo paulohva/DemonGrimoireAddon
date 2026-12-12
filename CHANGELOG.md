@@ -2,6 +2,11 @@
 
 All notable changes to DemonGrimoire are listed here.
 
+## 1.1.1
+
+- In the game's AddOns list, with Zul's Toolkit installed, it's listed inside Zul's Toolkit (as Spoken's
+  modules are). It still works on its own: without the toolkit it's listed by itself.
+
 ## 1.1.0
 
 - **What's missing:** open a demon trainer's shop once and the list shows the ranks your demons
